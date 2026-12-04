@@ -1,3 +1,32 @@
+# Environment & secrets
 .env
-backups/
+.env.*
+!.env.example
 NOTES-PRIVEES.md
+backups/
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# SQLite runtime database
+case-manager/data/*.db
+case-manager/data/*.db-journal
+case-manager/data/*.db-wal
+case-manager/data/*.db-shm
+
+# Shuffle SOAR & OpenSearch runtime state
+soar/shuffle-database/
+soar/shuffle-apps/
+soar/shuffle-files/
+
+# Loki & Grafana local data if mounted
+loki-data/
+grafana-data/
+

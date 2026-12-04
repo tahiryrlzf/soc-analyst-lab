@@ -1,0 +1,22 @@
+local.file_match "wazuh" {
+  path_targets = [{"__path__" = "/wazuh-alerts/alerts.json", "job" = "wazuh-alerts"}]
+}
+
+loki.source.file "wazuh" {
+  targets    = local.file_match.wazuh.targets
+  forward_to = [loki.process.wazuh.receiver]
+}
+
+loki.process "wazuh" {
+  stage.json {
+    expressions = { level = "rule.level", agent = "agent.name" }
+  }
+  stage.labels {
+    values = { level = "", agent = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

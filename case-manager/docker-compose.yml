@@ -1,0 +1,21 @@
+services:
+  case-manager:
+    build: .
+    container_name: case-manager
+    restart: unless-stopped
+    mem_limit: 128m
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "127.0.0.1:8088:5000"
+    networks:
+      - shuffle_net
+      - swarm_exec_net
+
+networks:
+  shuffle_net:
+    external: true
+    name: soar_shuffle
+  swarm_exec_net:
+    external: true
+    name: shuffle_swarm_executions
