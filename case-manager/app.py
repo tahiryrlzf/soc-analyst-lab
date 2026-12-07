@@ -1,6 +1,6 @@
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from flask import Flask, jsonify, redirect, render_template_string, request, url_for
 
 app = Flask(__name__)
@@ -32,6 +32,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS incidents (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT,
+            last_seen TEXT DEFAULT '',
             closed_at TEXT DEFAULT '',
             ip TEXT,
             country TEXT,
@@ -45,7 +46,8 @@ def init_db():
             analyst_notes TEXT DEFAULT '',
             resolution_status TEXT DEFAULT '',
             resolution_summary TEXT DEFAULT '',
-            status TEXT DEFAULT 'open'
+            status TEXT DEFAULT 'open',
+            occurrences INTEGER DEFAULT 1
         )
         """
     )
@@ -85,6 +87,8 @@ def init_db():
         "analyst_notes": "ALTER TABLE incidents ADD COLUMN analyst_notes TEXT DEFAULT ''",
         "resolution_status": "ALTER TABLE incidents ADD COLUMN resolution_status TEXT DEFAULT ''",
         "resolution_summary": "ALTER TABLE incidents ADD COLUMN resolution_summary TEXT DEFAULT ''",
+        "occurrences": "ALTER TABLE incidents ADD COLUMN occurrences INTEGER DEFAULT 1",
+        "last_seen": "ALTER TABLE incidents ADD COLUMN last_seen TEXT DEFAULT ''",
     }
     for col, sql in migrations.items():
         if col not in existing_cols:
@@ -107,6 +111,20 @@ def wants_html() -> bool:
 @app.route("/incidents", methods=["POST"])
 def create_incident():
     data = request.get_json(force=True, silent=True) or {}
+    
+    # --- 1. EXTRACTION ROBUSTE DE L'IP ---
+    ip_val = str(data.get("ip", "")).strip()
+    nested = data.get("data")
+    
+    if not ip_val or ip_val in ["0.0.0.0", "Unknown"]:
+        ip_val = str(data.get("src_ip", "")).strip()
+    if not ip_val or ip_val in ["0.0.0.0", "Unknown"]:
+        ip_val = str(nested.get("srcip", "")).strip() if isinstance(nested, dict) else ""
+    if not ip_val or ip_val == "0.0.0.0":
+        ip_val = "Unknown"
+
+    rule_val = str(data.get("rule_description", ""))
+    
     severity = str(data.get("severity", "medium")).lower()
     if severity not in {"low", "medium", "high", "critical"}:
         severity = "medium"
@@ -119,19 +137,52 @@ def create_incident():
 
     conn = get_db()
     ts = now_utc()
+    
+    # --- 2. LOGIQUE DE DÉDUPLICATION (Fenêtre glissante + Règle) ---
+    # On applique la déduplication pour TOUTES les IPs (y compris "Unknown")
+    one_hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S UTC")
+    existing = conn.execute(
+        """
+        SELECT id, occurrences FROM incidents
+        WHERE ip = ? AND rule_description = ? AND status = 'open'
+          AND COALESCE(NULLIF(last_seen, ''), created_at) >= ?
+        ORDER BY id DESC LIMIT 1
+        """,
+        (ip_val, rule_val, one_hour_ago),
+    ).fetchone()
+
+    if existing:
+        new_occ = (existing["occurrences"] or 1) + 1
+        conn.execute(
+            "UPDATE incidents SET occurrences = ?, last_seen = ? WHERE id = ?",
+            (new_occ, ts, existing["id"]),
+        )
+        log_event(
+            conn,
+            existing["id"],
+            "Shuffle SOAR",
+            "Alerte similaire reçue",
+            f"Déduplication : occurrence n°{new_occ} pour l'IP {ip_val} (Règle : {rule_val}).",
+        )
+        conn.commit()
+        conn.close()
+        return jsonify({"success": True, "id": existing["id"], "message": "Deduplicated"}), 200
+
+    # --- 3. CRÉATION DU TICKET ---
     conn.execute(
         """
         INSERT INTO incidents (
-            created_at, ip, country, isp, rule_description, severity, tlp, pap,
-            assignee, raw_text, analyst_notes, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+            created_at, last_seen, ip, country, isp, rule_description, severity, tlp, pap,
+            assignee, raw_text, analyst_notes, status, occurrences
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1)
         """,
         (
             ts,
-            str(data.get("ip", "")),
+            ts,
+            ip_val,
             str(data.get("country", "")),
             str(data.get("isp", "")),
-            str(data.get("rule_description", "")),
+            rule_val,
             severity,
             tlp,
             pap,
@@ -158,7 +209,7 @@ def create_incident():
         new_id,
         "Shuffle SOAR",
         "Ticket créé automatiquement",
-        f"Règle : {data.get('rule_description', '-')} | IP : {data.get('ip', '-')}",
+        f"Règle : {rule_val} | IP : {ip_val}",
     )
     conn.commit()
     conn.close()
@@ -494,6 +545,15 @@ BASE_CSS = """
     max-width: 480px;
     padding: 20px;
   }
+  .occ-badge {
+    background: var(--accent);
+    color: #fff;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
   @media (max-width: 900px) {
     body { flex-direction: column; }
     .sidebar { width: 100%; }
@@ -617,6 +677,9 @@ DASHBOARD_HTML = (
             <td><span class="pill tlp-{{ i.tlp }}">{{ i.tlp }}</span></td>
             <td>
               <a class="link" href="/incidents/{{ i.id }}">{{ i.rule_description or 'Alerte sans titre' }}</a>
+              {% if i.occurrences and i.occurrences > 1 %}
+              <span class="occ-badge">x{{ i.occurrences }}</span>
+              {% endif %}
               <div style="font-size:11px;color:var(--muted);">{{ i.country or '-' }} • {{ i.isp or '-' }}</div>
             </td>
             <td><span class="obs-box">{{ i.ip or '-' }}</span></td>
@@ -683,6 +746,9 @@ DETAIL_HTML = (
         <a class="link" href="/">← Retour</a>
         <span>|</span>
         <strong>Ticket #{{ inc.id }} — {{ inc.rule_description or 'Alerte SOC' }}</strong>
+        {% if inc.occurrences and inc.occurrences > 1 %}
+        <span class="occ-badge">x{{ inc.occurrences }}</span>
+        {% endif %}
         {% if inc.status == 'open' %}
         <span class="pill st-open">Ouvert</span>
         {% else %}
@@ -716,7 +782,11 @@ DETAIL_HTML = (
             <p><strong>IP Source :</strong> <span class="obs-box">{{ inc.ip or '-' }}</span></p>
             <p><strong>Géolocalisation :</strong> {{ inc.country or '-' }}</p>
             <p><strong>FAI / Organisation :</strong> {{ inc.isp or '-' }}</p>
+            <p><strong>Occurrences :</strong> <strong style="color:var(--accent);">{{ inc.occurrences or 1 }}</strong> alerte(s)</p>
             <p><strong>Ouvert le :</strong> {{ inc.created_at }}</p>
+            {% if inc.last_seen %}
+            <p><strong>Dernière alerte :</strong> {{ inc.last_seen }}</p>
+            {% endif %}
           </div>
 
           <div class="card">

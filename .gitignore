@@ -30,3 +30,4 @@ soar/shuffle-files/
 loki-data/
 grafana-data/
 
+*.db.bak
