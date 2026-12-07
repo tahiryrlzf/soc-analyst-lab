@@ -2,9 +2,233 @@
 
 **Technologies:** Wazuh | Grafana Alloy | Grafana Loki | Grafana | Shuffle SOAR | Flask | SQLite | MITRE ATT&CK
 
+> 🌐 **Language / Langue :** click a language below to expand it · cliquez sur une langue ci-dessous pour la déplier.
+
 ---
 
-# Version française
+<details open>
+<summary><h2>🇬🇧 English</h2></summary>
+
+## Overview
+
+This personal SOC lab is an operational environment deployed on real infrastructure. It is designed for learning and practicing Security Operations Center (SOC) analyst activities.
+
+The infrastructure relies on VPS servers (Contabo) exposed to the Internet. The SSH service is accessible externally to allow remote server administration. Access is protected by SSH key-based authentication combined with two-factor authentication (2FA).
+
+This exposure makes it possible to collect real security events, including automated scans, authentication attempts, and suspicious bot activity. These events provide data for SOC investigations and threat analysis.
+
+Inter-server communications required for the infrastructure to operate transit exclusively through an encrypted private WireGuard tunnel.
+
+## Infrastructure Architecture
+
+The infrastructure consists of two securely interconnected VPS servers.
+
+- **VPS 1 (SOC & Security Monitoring):** server hosting the monitoring and incident response stack:
+  - **SIEM & Telemetry:** Wazuh (Manager & Agent, without Indexer or Dashboard).
+  - **Log Collection:** Grafana Alloy.
+  - **Log Storage and Centralization:** Grafana Loki.
+  - **Visualization:** Grafana (auto-provisioned dashboards).
+  - **SOAR:** Shuffle.
+  - **Case Management:** Custom Python application (`case-manager` using Flask + SQLite).
+
+- **VPS 2 (Hosting):** server dedicated to the [tahiry-cloud-platform](https://github.com/tahiryrlzf/tahiry-cloud-platform) project, a hybrid Cloud platform focused on DevOps & DevSecOps.
+
+## Architecture Choices & Constraints
+
+This lab was designed with one major constraint: operating on infrastructure with limited resources (RAM/CPU).
+
+Each component was selected for its efficiency and relatively low resource footprint.
+
+- **Wazuh (Lightweight Architecture):** Wazuh Manager and Agent are deployed without the Dashboard or OpenSearch Indexer. This architecture avoids the additional resource consumption associated with these components. Alerts are processed directly by Grafana Alloy and Loki.
+
+- **Grafana Loki:** selected over Elasticsearch for its indexing strategy. Loki primarily indexes labels associated with log streams rather than the full log content, helping reduce resource requirements depending on configuration and data volume.
+
+- **Grafana Alloy:** used as the log collector, replacing Promtail, with a configuration adapted to the available resources.
+
+- **SQLite + Flask:** selected to build a lightweight Case Manager instead of deploying a heavier incident management solution. This approach provides a customized ticketing system integrated into the SOAR workflow.
+
+## Data Flow Architecture
+
+```text
+[Wazuh Manager / Agent]
+          |
+          | alerts.json
+          v
+    [Grafana Alloy]
+          |
+          v
+        [Loki]
+          |
+          v
+ [Grafana SOC Dashboard]
+
+
+    [Wazuh Manager]
+          |
+          | Webhook (Level >= 10)
+          v
+     [Shuffle SOAR]
+          |
+          | Threat Intelligence
+          v
+        [ip-api]
+          |
+          v
+[Flask + SQLite Case Manager]
+```
+
+## Incident Response Workflow (SOAR)
+
+The environment automates part of the security alert handling process.
+
+1. **Detection (Wazuh)**
+
+   Wazuh identifies suspicious activities based on collected events, including repeated SSH authentication attempts and failed logins.
+
+2. **Automation (Shuffle SOAR)**
+
+   Shuffle receives alerts through a webhook, extracts observables (source IP address, geolocation, Internet Service Provider), and applies the qualification rules defined in the workflow (Severity, TLP, PAP).
+
+3. **Enrichment (Threat Intelligence)**
+
+   Source IP information is enriched using the ip-api service to provide additional context for investigations.
+
+4. **Incident Management (Case Manager)**
+
+   The Python application automatically creates an investigation ticket containing:
+
+   - The raw alert payload.
+   - Event-related information.
+   - Investigation tasks to be performed.
+   - Action history and incident timeline.
+
+## Screenshots
+
+**SOC Ticket Details**
+
+![SOC Ticket View](images/ticket-soc.png)
+
+**Investigation Ticket List**
+
+![Ticket List](images/liste-tickets.png)
+
+## Detection & MITRE ATT&CK
+
+### MITRE ATT&CK Coverage Dashboard
+
+This dashboard, provisioned through `provisioning/dashboards/dashboard.yaml` and `soc-overview-tahiry.json`, provides a visualization of MITRE ATT&CK techniques associated with security events detected by Wazuh.
+
+Its purpose is to facilitate event analysis, identify potentially used techniques, and improve visibility into suspicious activities observed across the infrastructure.
+
+**LogQL query used to extract MITRE techniques:**
+
+```logql
+sum by (mitre_id) (
+  count_over_time(
+    {job="wazuh-alerts"} |= `"mitre"`
+    | regexp `"mitre":\{"id":\["(?P<mitre_id>T\d+(?:\.\d+)?)"`
+    | mitre_id != ""
+    [24h]
+  )
+)
+```
+
+This query counts occurrences of MITRE identifiers found in Wazuh alerts over a 24-hour period.
+
+## Repository Structure
+
+```text
+soc-analyst-lab/
+├── .env.example
+├── .gitignore
+├── README.md
+├── alloy/
+│   └── config.alloy
+├── case-manager/
+│   ├── Dockerfile
+│   ├── app.py
+│   ├── docker-compose.yml
+│   ├── requirements.txt
+│   └── data/                       # SQLite runtime database (ignored in Git)
+├── docs/
+│   ├── INCIDENT_REPORT_01.md
+│   └── TROUBLESHOOTING.md
+├── provisioning/
+│   ├── dashboards/
+│   │   ├── dashboard.yaml
+│   │   └── soc-overview-tahiry.json
+│   └── datasources/
+│       └── loki.yml
+├── soar/
+│   └── docker-compose.yml
+├── docker-compose.yml
+└── loki.yml
+```
+
+## Deployment
+
+### Prerequisites
+
+- Docker Engine.
+- Docker Compose.
+- Server access and required deployment permissions.
+- Network configuration adapted to the infrastructure architecture.
+
+### 1. Configure Local Secrets
+
+```bash
+cp .env.example .env
+```
+
+Edit the `.env` file and define the required passwords, API keys, and other configuration parameters.
+
+### 2. Deploy the Observability Stack
+
+```bash
+docker compose up -d
+```
+
+### 3. Deploy the Case Manager
+
+```bash
+cd case-manager
+docker compose up -d --build
+cd ..
+```
+
+### 4. Deploy Shuffle SOAR
+
+```bash
+cd soar
+docker compose up -d
+cd ..
+```
+
+## Accessing the Interfaces
+
+Administration interfaces are accessed locally through an SSH tunnel to avoid exposing monitoring services directly to the Internet.
+
+**Example:**
+
+```bash
+ssh -L 3000:localhost:3000 \
+    -L 3001:localhost:3001 \
+    -L 5050:localhost:5050 \
+    sysadmin@<VPS_IP>
+```
+
+Once the tunnel is established:
+
+| Service | Local Address |
+|---|---|
+| Grafana | [http://localhost:3000](http://localhost:3000) |
+| Shuffle | [http://localhost:3001](http://localhost:3001) |
+| Case Manager | [http://localhost:5050](http://localhost:5050) |
+
+</details>
+
+<details>
+<summary><h2>🇫🇷 Français</h2></summary>
 
 ## Présentation
 
@@ -222,225 +446,7 @@ Une fois le tunnel établi :
 | Shuffle | [http://localhost:3001](http://localhost:3001) |
 | Case Manager | [http://localhost:5050](http://localhost:5050) |
 
----
-
-# English Version
-
-## Overview
-
-This personal SOC lab is an operational environment deployed on real infrastructure. It is designed for learning and practicing Security Operations Center (SOC) analyst activities.
-
-The infrastructure relies on VPS servers (Contabo) exposed to the Internet. The SSH service is accessible externally to allow remote server administration. Access is protected by SSH key-based authentication combined with two-factor authentication (2FA).
-
-This exposure makes it possible to collect real security events, including automated scans, authentication attempts, and suspicious bot activity. These events provide data for SOC investigations and threat analysis.
-
-Inter-server communications required for the infrastructure to operate transit exclusively through an encrypted private WireGuard tunnel.
-
-## Infrastructure Architecture
-
-The infrastructure consists of two securely interconnected VPS servers.
-
-- **VPS 1 (SOC & Security Monitoring):** server hosting the monitoring and incident response stack:
-  - **SIEM & Telemetry:** Wazuh (Manager & Agent, without Indexer or Dashboard).
-  - **Log Collection:** Grafana Alloy.
-  - **Log Storage and Centralization:** Grafana Loki.
-  - **Visualization:** Grafana (auto-provisioned dashboards).
-  - **SOAR:** Shuffle.
-  - **Case Management:** Custom Python application (`case-manager` using Flask + SQLite).
-
-- **VPS 2 (Hosting):** server dedicated to the [tahiry-cloud-platform](https://github.com/tahiryrlzf/tahiry-cloud-platform) project, a hybrid Cloud platform focused on DevOps & DevSecOps.
-
-## Architecture Choices & Constraints
-
-This lab was designed with one major constraint: operating on infrastructure with limited resources (RAM/CPU).
-
-Each component was selected for its efficiency and relatively low resource footprint.
-
-- **Wazuh (Lightweight Architecture):** Wazuh Manager and Agent are deployed without the Dashboard or OpenSearch Indexer. This architecture avoids the additional resource consumption associated with these components. Alerts are processed directly by Grafana Alloy and Loki.
-
-- **Grafana Loki:** selected over Elasticsearch for its indexing strategy. Loki primarily indexes labels associated with log streams rather than the full log content, helping reduce resource requirements depending on configuration and data volume.
-
-- **Grafana Alloy:** used as the log collector, replacing Promtail, with a configuration adapted to the available resources.
-
-- **SQLite + Flask:** selected to build a lightweight Case Manager instead of deploying a heavier incident management solution. This approach provides a customized ticketing system integrated into the SOAR workflow.
-
-## Data Flow Architecture
-
-```text
-[Wazuh Manager / Agent]
-          |
-          | alerts.json
-          v
-    [Grafana Alloy]
-          |
-          v
-        [Loki]
-          |
-          v
- [Grafana SOC Dashboard]
-
-
-    [Wazuh Manager]
-          |
-          | Webhook (Level >= 10)
-          v
-     [Shuffle SOAR]
-          |
-          | Threat Intelligence
-          v
-        [ip-api]
-          |
-          v
-[Flask + SQLite Case Manager]
-```
-
-## Incident Response Workflow (SOAR)
-
-The environment automates part of the security alert handling process.
-
-1. **Detection (Wazuh)**
-
-   Wazuh identifies suspicious activities based on collected events, including repeated SSH authentication attempts and failed logins.
-
-2. **Automation (Shuffle SOAR)**
-
-   Shuffle receives alerts through a webhook, extracts observables (source IP address, geolocation, Internet Service Provider), and applies the qualification rules defined in the workflow (Severity, TLP, PAP).
-
-3. **Enrichment (Threat Intelligence)**
-
-   Source IP information is enriched using the ip-api service to provide additional context for investigations.
-
-4. **Incident Management (Case Manager)**
-
-   The Python application automatically creates an investigation ticket containing:
-
-   - The raw alert payload.
-   - Event-related information.
-   - Investigation tasks to be performed.
-   - Action history and incident timeline.
-
-## Screenshots
-
-**SOC Ticket Details**
-
-![SOC Ticket View](images/ticket-soc.png)
-
-**Investigation Ticket List**
-
-![Ticket List](images/liste-tickets.png)
-
-## Detection & MITRE ATT&CK
-
-### MITRE ATT&CK Coverage Dashboard
-
-This dashboard, provisioned through `provisioning/dashboards/dashboard.yaml` and `soc-overview-tahiry.json`, provides a visualization of MITRE ATT&CK techniques associated with security events detected by Wazuh.
-
-Its purpose is to facilitate event analysis, identify potentially used techniques, and improve visibility into suspicious activities observed across the infrastructure.
-
-**LogQL query used to extract MITRE techniques:**
-
-```logql
-sum by (mitre_id) (
-  count_over_time(
-    {job="wazuh-alerts"} |= `"mitre"`
-    | regexp `"mitre":\{"id":\["(?P<mitre_id>T\d+(?:\.\d+)?)"`
-    | mitre_id != ""
-    [24h]
-  )
-)
-```
-
-This query counts occurrences of MITRE identifiers found in Wazuh alerts over a 24-hour period.
-
-## Repository Structure
-
-```text
-soc-analyst-lab/
-├── .env.example
-├── .gitignore
-├── README.md
-├── alloy/
-│   └── config.alloy
-├── case-manager/
-│   ├── Dockerfile
-│   ├── app.py
-│   ├── docker-compose.yml
-│   ├── requirements.txt
-│   └── data/                       # SQLite runtime database (ignored in Git)
-├── docs/
-│   ├── INCIDENT_REPORT_01.md
-│   └── TROUBLESHOOTING.md
-├── provisioning/
-│   ├── dashboards/
-│   │   ├── dashboard.yaml
-│   │   └── soc-overview-tahiry.json
-│   └── datasources/
-│       └── loki.yml
-├── soar/
-│   └── docker-compose.yml
-├── docker-compose.yml
-└── loki.yml
-```
-
-## Deployment
-
-### Prerequisites
-
-- Docker Engine.
-- Docker Compose.
-- Server access and required deployment permissions.
-- Network configuration adapted to the infrastructure architecture.
-
-### 1. Configure Local Secrets
-
-```bash
-cp .env.example .env
-```
-
-Edit the `.env` file and define the required passwords, API keys, and other configuration parameters.
-
-### 2. Deploy the Observability Stack
-
-```bash
-docker compose up -d
-```
-
-### 3. Deploy the Case Manager
-
-```bash
-cd case-manager
-docker compose up -d --build
-cd ..
-```
-
-### 4. Deploy Shuffle SOAR
-
-```bash
-cd soar
-docker compose up -d
-cd ..
-```
-
-## Accessing the Interfaces
-
-Administration interfaces are accessed locally through an SSH tunnel to avoid exposing monitoring services directly to the Internet.
-
-**Example:**
-
-```bash
-ssh -L 3000:localhost:3000 \
-    -L 3001:localhost:3001 \
-    -L 5050:localhost:5050 \
-    sysadmin@<VPS_IP>
-```
-
-Once the tunnel is established:
-
-| Service | Local Address |
-|---|---|
-| Grafana | [http://localhost:3000](http://localhost:3000) |
-| Shuffle | [http://localhost:3001](http://localhost:3001) |
-| Case Manager | [http://localhost:5050](http://localhost:5050) |
+</details>
 
 ---
 
