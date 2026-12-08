@@ -112,7 +112,7 @@ def wants_html() -> bool:
 def create_incident():
     data = request.get_json(force=True, silent=True) or {}
     
-    # --- 1. EXTRACTION ROBUSTE DE L'IP ---
+    # --- 1. Récupération de l'adresse IP depuis l'événement. ---
     ip_val = str(data.get("ip", "")).strip()
     nested = data.get("data")
     
@@ -138,8 +138,7 @@ def create_incident():
     conn = get_db()
     ts = now_utc()
     
-    # --- 2. LOGIQUE DE DÉDUPLICATION (Fenêtre glissante + Règle) ---
-    # On applique la déduplication pour TOUTES les IPs (y compris "Unknown")
+    # --- 2. Évite de créer plusieurs tickets pour une même IP et une même règle sur une heure. ---
     one_hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S UTC")
     existing = conn.execute(
         """
@@ -168,7 +167,7 @@ def create_incident():
         conn.close()
         return jsonify({"success": True, "id": existing["id"], "message": "Deduplicated"}), 200
 
-    # --- 3. CRÉATION DU TICKET ---
+    # --- 3. Création du ticket dans la base de données SQLite. ---
     conn.execute(
         """
         INSERT INTO incidents (
