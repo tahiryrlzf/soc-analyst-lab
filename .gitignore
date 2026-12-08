@@ -6,6 +6,7 @@ NOTES-PRIVEES.md
 backups/
 *.pem
 *.key
+*.bak
 
 # Python
 __pycache__/
