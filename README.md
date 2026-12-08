@@ -97,7 +97,7 @@ The Python application (`case-manager`) is a lightweight incident ticketing tool
 ## Screenshots
 
 **1. SOC Dashboard (Grafana)**
-*Extracting MITRE ATT&CK techniques and Top 5 attackers.*
+*Top 5 attacking IPs, alerts per host, SSH attempts over time, and critical Wazuh alerts enriched with MITRE ATT&CK fields.*
 ![SOC Dashboard](images/grafana-dashboard.png)
 
 **2. SOAR Workflow (Shuffle)**
