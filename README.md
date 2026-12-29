@@ -17,7 +17,7 @@ This personal SOC lab is an operational environment deployed on real infrastruct
 
 The infrastructure relies on VPS servers (Contabo) exposed to the Internet. The SSH service is accessible externally to allow remote server administration, protected by SSH key-based authentication combined with two-factor authentication (2FA).
 
-This exposure makes it possible to collect real security events, including automated scans, authentication attempts, and suspicious bot activity (more than 3,400 tickets as of December 21, 2026). Inter-server communications transit exclusively through an encrypted private WireGuard tunnel.
+This exposure makes it possible to collect real security events, including automated scans, authentication attempts, and suspicious bot activity. Inter-server communications transit exclusively through an encrypted private WireGuard tunnel.
 
 ## Infrastructure Architecture
 
@@ -326,7 +326,7 @@ Ce laboratoire SOC personnel est un environnement opérationnel déployé sur un
 
 L'infrastructure repose sur des serveurs VPS (Contabo) exposés à Internet. Le service SSH est accessible depuis l'extérieur pour l'administration à distance, protégé par une authentification par clé SSH et 2FA.
 
-Cette exposition permet de collecter des événements de sécurité réels (scans automatisés, tentatives d'authentification, activité de bots), soit plus de 3 400 tickets au 21 décembre 2026. Les communications inter-serveurs transitent exclusivement par un tunnel privé chiffré WireGuard.
+Cette exposition permet de collecter des événements de sécurité réels (scans automatisés, tentatives d'authentification, activité de bots). Les communications inter-serveurs transitent exclusivement par un tunnel privé chiffré WireGuard.
 
 ## Architecture de l'infrastructure
 
