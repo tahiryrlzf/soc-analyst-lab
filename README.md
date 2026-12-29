@@ -195,6 +195,9 @@ Case Manager -- POST /block, /unblock + Bearer token --> Agent (172.25.0.1:9099)
 **4. Investigation Ticket List**
 ![Ticket List](images/liste-tickets.png)
 
+**5. Connected Endpoints (Velociraptor)**
+![Velociraptor Connected Clients](images/velociraptor-clients.png)
+
 ## Detection & MITRE ATT&CK
 
 The Grafana dashboard (7 panels: critical alerts, MITRE techniques, top attackers, alerts per host, SSH attempts, critical alert logs, alerts per level) visualizes MITRE ATT&CK techniques associated with security events detected by Wazuh. Loki keeps 14 days of alerts.
@@ -499,6 +502,9 @@ Case Manager -- POST /block, /unblock + jeton Bearer --> Agent (172.25.0.1:9099)
 
 **4. Liste des tickets d'investigation**
 ![Liste des tickets](images/liste-tickets.png)
+
+**5. Postes connectés (Velociraptor)**
+![Clients connectés Velociraptor](images/velociraptor-clients.png)
 
 ## Détection & MITRE ATT&CK
 
