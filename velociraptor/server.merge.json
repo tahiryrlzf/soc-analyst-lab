@@ -1,0 +1,10 @@
+{
+  "Client": {"server_urls": ["https://10.10.0.1:8000/"], "use_self_signed_ssl": true},
+  "API": {"bind_address": "10.10.0.1", "bind_port": 8001},
+  "GUI": {"bind_address": "10.10.0.1", "bind_port": 8889,
+          "public_url": "https://10.10.0.1:8889/app/index.html"},
+  "Frontend": {"hostname": "10.10.0.1", "bind_address": "10.10.0.1", "bind_port": 8000},
+  "Monitoring": {"bind_address": "10.10.0.1", "bind_port": 8003},
+  "Datastore": {"location": "/opt/velociraptor", "filestore_directory": "/opt/velociraptor"},
+  "Logging": {"output_directory": "/opt/velociraptor/logs"}
+}

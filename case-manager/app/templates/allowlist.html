@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Allowlist — SOC Case Manager{% endblock %}
+
+{% block topbar %}
+<div class="topbar">
+  <div class="topbar-left">
+    <button class="menu-toggle" onclick="toggleSidebar()">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="topbar-title"><span>Allowlist — IP de confiance</span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if msg == 'added' %}
+<div class="banner"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> CIDR ajouté à l'allowlist.</div>
+{% elif msg == 'exists' %}
+<div class="banner banner-warn">Ce CIDR est déjà présent.</div>
+{% elif msg == 'invalid' %}
+<div class="banner banner-warn">CIDR invalide ou trop large (min /8 IPv4, /32 IPv6).</div>
+{% elif msg == 'deleted' %}
+<div class="banner">Entrée supprimée.</div>
+{% endif %}
+
+<div class="card" style="margin-bottom: 18px;">
+  <div class="card-header"><span class="card-title">Ajouter un CIDR</span></div>
+  <form method="post" action="/allowlist/add" style="display:flex; gap:10px; flex-wrap:wrap;">
+    <input type="text" name="cidr" placeholder="ex : 192.168.1.0/24" required style="flex: 2; min-width: 220px;">
+    <input type="text" name="label" placeholder="Label (ex : réseau bureautique)" style="flex: 2; min-width: 220px;">
+    <button type="submit" class="btn-primary">Ajouter</button>
+  </form>
+</div>
+
+<div class="table-container">
+  <table>
+    <thead>
+      <tr>
+        <th>CIDR</th>
+        <th>Label</th>
+        <th>Ajouté par</th>
+        <th>Date</th>
+        <th style="text-align:right;">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in entries %}
+      <tr>
+        <td><span class="obs-box">{{ e.cidr }}</span></td>
+        <td>{{ e.label or '-' }}</td>
+        <td>{{ e.added_by or '-' }}</td>
+        <td style="color:var(--text-muted); font-size:11.5px;">{{ e.created_at[:16] if e.created_at else '-' }}</td>
+        <td style="text-align:right;">
+          <form method="post" action="/allowlist/{{ e.id }}/delete" style="display:inline;">
+            <button class="btn-reopen" type="submit">Supprimer</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:28px;">Aucune entrée.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

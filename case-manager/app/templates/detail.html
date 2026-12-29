@@ -1,0 +1,651 @@
+{% extends "base.html" %}
+
+{% block title %}Ticket #{{ inc.id }} — SOC Case Manager{% endblock %}
+
+{% block topbar %}
+{% set is_system = (inc.ip == 'Unknown') %}
+<div class="topbar soc-topbar">
+  <div class="topbar-left">
+    <button class="menu-toggle" onclick="toggleSidebar()">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="btn" href="/" style="padding: 5px 10px;">
+      <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+      Retour
+    </a>
+    <div style="height: 18px; width: 1px; background-color: var(--border-color);"></div>
+    <div class="topbar-title">
+      <span>Investigation & Réponse — Ticket #{{ inc.id }}</span>
+    </div>
+  </div>
+
+  <div class="action-group">
+    {% if inc.status == 'open' %}
+    {% if not is_system %}
+    <button type="button" class="btn-fp" onclick="openCloseModal({{ inc.id }}, true)">Faux positif + Allowlist</button>
+    {% endif %}
+    <button type="button" class="btn-close" onclick="openCloseModal({{ inc.id }}, false)">Clôturer le ticket</button>
+    {% else %}
+    <form method="post" action="/incidents/{{ inc.id }}/reopen" style="display:inline;">
+      <input type="hidden" name="next" value="detail">
+      <button class="btn-reopen" type="submit">Réouvrir le ticket</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+{% set is_system = (inc.ip == 'Unknown') %}
+{% set is_local = (inc.ip.startswith('127.') or inc.ip == '::1') %}
+{% set hide_rep = (is_system or is_local) %}
+{% set manual = normalize_manual_status(inc.containment_status) %}
+
+{% if inc.login_success == 1 %}
+<div class="banner" style="border-color: rgba(239, 68, 68, 0.38); background: rgba(239, 68, 68, 0.09); color: #fca5a5;">
+  <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+  <div>
+    <strong>ALERTE DE COMPROMISSION :</strong> Une connexion SSH réussie a été détectée depuis cette IP. Traitement prioritaire requis.
+  </div>
+</div>
+{% endif %}
+
+{% if msg == 'saved' %}
+<div class="banner">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+  Fiche d'incident enregistrée avec succès.
+</div>
+{% endif %}
+
+{% if msg == 'closed' %}
+<div class="banner">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+  Ticket clôturé avec succès.
+</div>
+{% elif msg == 'reopened' %}
+<div class="banner banner-warn">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H17"/></svg>
+  Ticket réouvert et remis en file active.
+</div>
+{% endif %}
+
+{% if inc.status == 'closed' %}
+<div class="banner" style="flex-direction: column; align-items: flex-start; gap: 4px;">
+  <div style="display:flex; align-items:center; gap:8px; font-weight:600;">
+    <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+    Ticket clôturé le {{ inc.closed_at[:16] }} — Verdict : <strong>{{ inc.resolution_status or 'Non précisé' }}</strong>
+  </div>
+  {% if inc.resolution_summary %}
+  <div style="font-size: 12.5px; color: var(--text-secondary); padding-left: 24px;">{{ inc.resolution_summary }}</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- BANDEAU SUPÉRIEUR DE SYNTHÈSE -->
+<section class="soc-summary-strip" aria-label="Synthèse de l'incident">
+  <div class="soc-summary-top">
+    <div style="display:flex; flex-direction:column; gap:5px; min-width:0;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="soc-summary-id">INCIDENT #{{ inc.id }}</span>
+        {% if inc.occurrences and inc.occurrences > 1 %}
+        <span class="occ-badge" style="margin-left:0;">×{{ inc.occurrences }} occurrences</span>
+        {% else %}
+        <span class="occ-badge" style="margin-left:0;">×{{ inc.occurrences or 1 }} occurrence</span>
+        {% endif %}
+        <span style="font-size:11.5px; color:var(--text-secondary);">Assigné à : <strong style="color:var(--text-primary);">{{ inc.assignee or 'Analyste SOC N1' }}</strong></span>
+      </div>
+      <div class="soc-summary-rule">{{ inc.rule_description or 'Alerte sans titre' }}</div>
+    </div>
+
+    <div class="soc-summary-badges">
+      <span class="pill sev-{{ inc.severity }}">{{ inc.severity|upper }}</span>
+      {% if inc.status == 'open' %}
+      <span class="pill st-open">Ouvert</span>
+      {% else %}
+      <span class="pill st-closed">Clôturé</span>
+      {% endif %}
+      <span class="tlp-badge tlp-{{ inc.tlp }}">TLP:{{ inc.tlp }}</span>
+      {% if allowlisted %}
+      <span class="pill" style="background: rgba(56, 189, 248, 0.14); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">IP de confiance</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="soc-summary-meta">
+    {% if not is_system %}
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">IP source</span>
+      <span class="soc-meta-value">
+        {% if is_system %}
+        <span class="obs-box" style="color:var(--text-secondary); padding:1.5px 6px; font-size:11px;">Alerte système</span>
+        {% else %}
+        <span class="obs-box" style="padding:1.5px 6px; font-size:11px;">{{ inc.ip or '-' }}</span>
+        {% endif %}
+      </span>
+    </div>
+    {% endif %}
+
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">Compte ciblé</span>
+      <span class="soc-meta-value" style="color:#fbbf24;">{{ inc.targeted_user or '-' }}</span>
+    </div>
+
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">{{ 'Agents concernés' if affected_agents|length > 1 else 'Agent concerné' }}</span>
+      <span class="soc-meta-value" style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:11px; color:#93c5fd;">
+        {{ affected_agents|join(', ') if affected_agents else (inc.agent_name or '-') }}
+      </span>
+    </div>
+
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">Règle Wazuh</span>
+      <span class="soc-meta-value">#{{ inc.rule_id or '-' }} (Niv. {{ inc.rule_level or 0 }})</span>
+    </div>
+
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">Première activité</span>
+      <span class="soc-meta-value" style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:11px;">{{ inc.created_at[:19] if inc.created_at else '-' }}</span>
+    </div>
+
+    <div class="soc-meta-cell">
+      <span class="soc-meta-label">Dernière activité</span>
+      <span class="soc-meta-value" style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:11px;">{{ inc.last_seen[:19] if inc.last_seen else '-' }}</span>
+    </div>
+  </div>
+</section>
+
+<!-- ZONE PRINCIPALE (~65% INVESTIGATION / ~35% RÉPONSE & QUALIFICATION) -->
+<div class="soc-workspace">
+
+  <!-- COLONNE GAUCHE : INVESTIGATION -->
+  <div class="soc-col-left">
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Informations générales</span>
+        <span class="soc-card-sub">Contexte incident</span>
+      </div>
+      <div class="soc-kv-grid">
+        {% if not is_system %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">IP source</span>
+          <span class="soc-kv-val">
+            {% if is_system %}
+            <span class="obs-box" style="color:var(--text-secondary);">Alerte système</span>
+            {% else %}
+            <span class="obs-box">{{ inc.ip }}</span>
+            {% endif %}
+          </span>
+        </div>
+        {% endif %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Règle Wazuh</span>
+          <span class="soc-kv-val">#{{ inc.rule_id or '-' }} (Niveau {{ inc.rule_level or 0 }})</span>
+        </div>
+        {% if inc.country or inc.isp %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Pays / FAI</span>
+          <span class="soc-kv-val">{{ inc.country or '-' }} / {{ inc.isp or '-' }}</span>
+        </div>
+        {% endif %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">{{ 'Agents concernés' if affected_agents|length > 1 else 'Agent' }}</span>
+          <span class="soc-kv-val">
+            <div class="agents-list">
+              {% for ag in affected_agents %}
+              <span class="agent-chip">{{ ag }}</span>
+              {% endfor %}
+            </div>
+          </span>
+        </div>
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Compte ciblé</span>
+          <span class="soc-kv-val">{{ inc.targeted_user or '-' }}</span>
+        </div>
+        {% if not is_system %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Port cible</span>
+          <span class="soc-kv-val">{{ inc.ssh_port or '-' }}</span>
+        </div>
+        {% endif %}
+        {% if not hide_rep %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">
+            {% if inc.abuse_checked == 0 and inc.otx_pulses is not none and inc.otx_pulses >= 0 %}
+            Réputation (OTX)
+            {% else %}
+            Réputation (AbuseIPDB)
+            {% endif %}
+          </span>
+          <span class="soc-kv-val">
+            {% if inc.ip.startswith('127.') or inc.ip == '::1' %}
+            <span style="color:var(--text-muted);">Non applicable (IP locale)</span>
+            {% elif inc.abuse_checked == 0 and inc.otx_pulses is not none and inc.otx_pulses >= 0 %}
+            <span style="color:{% if inc.otx_pulses >= 10 %}#f87171{% elif inc.otx_pulses >= 3 %}#fbbf24{% else %}#4ade80{% endif %}; font-weight:600;">
+              OTX : {{ inc.otx_pulses }} pulse(s)
+            </span>
+            {% elif inc.abuse_checked == 0 %}
+            <span style="color:var(--text-muted);">Non vérifié</span>
+            {% else %}
+            <span style="color:{% if inc.abuse_score > 50 %}#f87171{% elif inc.abuse_score > 10 %}#fbbf24{% else %}#4ade80{% endif %}; font-weight:600;">
+              {{ inc.abuse_score or 0 }}% ({{ inc.abuse_reports or 0 }} signalements)
+            </span>
+            {% endif %}
+          </span>
+        </div>
+        {% endif %}
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Occurrences</span>
+          <span class="soc-kv-val">{{ inc.occurrences or 1 }}</span>
+        </div>
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Première alerte</span>
+          <span class="soc-kv-val">{{ inc.created_at[:19] if inc.created_at else '-' }}</span>
+        </div>
+        <div class="soc-kv-row">
+          <span class="soc-kv-label">Dernière activité</span>
+          <span class="soc-kv-val">{{ inc.last_seen[:19] if inc.last_seen else '-' }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Justification de la sévérité</span>
+        <span class="soc-card-sub">Moteur SOAR</span>
+      </div>
+      <div class="reason-box">
+        <strong>Analyse automatique</strong>
+        {{ inc.severity_reason or 'Aucune justification enregistrée.' }}
+      </div>
+    </div>
+
+    {% if not is_system %}
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Preuves observées ({{ evidence.logged }} logs)</span>
+        <span class="soc-card-sub">{{ evidence.ports }} port(s) cible(s) distinct(s)</span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        {% if evidence.users %}
+        <div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.04em;">Comptes ciblés</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            {% for user, cnt in evidence.users %}
+            <span class="obs-box" style="color:#fbbf24;">{{ user }} ({{ cnt }})</span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        {% if evidence.failures %}
+        <div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.04em;">Types d'échec</div>
+          <div style="display:flex; flex-direction:column; gap:4px;">
+            {% for fail, cnt in evidence.failures %}
+            <div style="font-size:12px; color:var(--text-secondary);">• {{ fail }} <strong style="color:#f87171;">×{{ cnt }}</strong></div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        {% if not evidence.users and not evidence.failures %}
+        <div style="color:var(--text-muted); font-size:12px;">Aucune preuve structurée extraite des logs.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Logs récents</span>
+        <span class="soc-card-sub">{{ logs|length }} affiché(s)</span>
+      </div>
+      {% if logs %}
+        {% for log in logs[:3] %}
+        <div class="soc-log-entry">
+          <div class="soc-log-meta">
+            <span style="font-family:'JetBrains Mono','Fira Code',monospace; color:var(--text-muted);">{{ log.created_at or '-' }}</span>
+            {% if log.targeted_user %}<span class="soc-log-tag">user={{ log.targeted_user }}</span>{% endif %}
+            {% if log.ssh_port %}<span class="soc-log-tag">port={{ log.ssh_port }}</span>{% endif %}
+            {% if log.failure_type %}<span class="soc-log-tag" style="color:#fca5a5; border-color:rgba(248,113,113,0.3); background:rgba(239,68,68,0.1);">{{ log.failure_type }}</span>{% endif %}
+          </div>
+          <pre class="soc-log-pre">{{ log.raw_text }}</pre>
+        </div>
+        {% endfor %}
+
+        {% if logs|length > 3 %}
+        <details class="soc-more-logs">
+          <summary>Afficher les {{ logs|length - 3 }} log(s) récent(s) supplémentaire(s)</summary>
+          {% for log in logs[3:] %}
+          <div class="soc-log-entry">
+            <div class="soc-log-meta">
+              <span style="font-family:'JetBrains Mono','Fira Code',monospace; color:var(--text-muted);">{{ log.created_at or '-' }}</span>
+              {% if log.targeted_user %}<span class="soc-log-tag">user={{ log.targeted_user }}</span>{% endif %}
+              {% if log.ssh_port %}<span class="soc-log-tag">port={{ log.ssh_port }}</span>{% endif %}
+              {% if log.failure_type %}<span class="soc-log-tag" style="color:#fca5a5; border-color:rgba(248,113,113,0.3); background:rgba(239,68,68,0.1);">{{ log.failure_type }}</span>{% endif %}
+            </div>
+            <pre class="soc-log-pre">{{ log.raw_text }}</pre>
+          </div>
+          {% endfor %}
+        </details>
+        {% endif %}
+      {% else %}
+      <div style="color:var(--text-muted); font-size:12.5px;">Aucun log enregistré.</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Analyse technique</span>
+        <span class="soc-card-sub">Indicateurs & corrélation</span>
+      </div>
+      <div class="soc-tech-grid">
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">Type d'échec / Comportement</div>
+          <div class="soc-tech-v">{{ inc.failure_type or ('Alerte système Wazuh' if is_system else 'Non spécifié') }}</div>
+        </div>
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">État de connexion</div>
+          <div class="soc-tech-v">
+            {% if inc.login_success == 1 %}
+            <span style="color:var(--crit);">Connexion réussie (1)</span>
+            {% elif inc.login_success == 0 %}
+            <span style="color:#fbbf24;">Échec confirmé (0)</span>
+            {% else %}
+            <span style="color:var(--text-secondary);">Non déterminé</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">Périmètre agents</div>
+          <div class="soc-tech-v" style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:11px;">
+            {{ affected_agents|join(', ') if affected_agents else (inc.agent_name or '-') }}
+          </div>
+        </div>
+        {% if not hide_rep %}
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">Réputation / Allowlist</div>
+          <div class="soc-tech-v">
+            {% if allowlisted %}
+            <span style="color:#38bdf8;">Présente en allowlist</span>
+            {% elif inc.ip.startswith('127.') or inc.ip == '::1' %}
+            <span style="color:var(--text-muted);">AbuseIPDB non applicable (IP locale)</span>
+            {% elif inc.abuse_checked == 0 and inc.otx_pulses is not none and inc.otx_pulses >= 0 %}
+            <span>OTX : {{ inc.otx_pulses }} pulse(s)</span>
+            {% elif inc.abuse_checked == 0 %}
+            <span style="color:var(--text-muted);">AbuseIPDB non vérifié</span>
+            {% else %}
+            <span>Score {{ inc.abuse_score or 0 }}% ({{ inc.abuse_reports or 0 }})</span>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">Classification TLP / PAP</div>
+          <div class="soc-tech-v">TLP {{ inc.tlp }} • PAP {{ inc.pap }}</div>
+        </div>
+        <div class="soc-tech-box">
+          <div class="soc-tech-k">Verrouillage sévérité</div>
+          <div class="soc-tech-v">{{ 'Verrouillée manuellement' if inc.severity_locked else 'Dynamique / SOAR' }}</div>
+        </div>
+      </div>
+      {% if inc.raw_text %}
+      <div style="margin-top:12px;">
+        <div style="font-size:10.5px; color:var(--text-muted); margin-bottom:5px; text-transform:uppercase; letter-spacing:0.04em;">Extrait brut initial</div>
+        <pre style="max-height:380px;">{{ inc.raw_text }}</pre>
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <!-- COLONNE DROITE : RÉPONSE & QUALIFICATION -->
+  <div class="soc-col-right">
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">État du confinement</span>
+        <span class="soc-card-sub">Réponse SOAR</span>
+      </div>
+
+      {% if fail2ban_info and fail2ban_info.blocked %}
+      <div style="background: rgba(239, 68, 68, 0.09); border-left: 3px solid #f87171; padding: 11px 13px; border-radius: 0 7px 7px 0; margin-bottom: 10px;">
+        <div style="font-size: 11.5px; font-weight: 700; color: #f87171; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 4px;">IP BLOQUÉE</div>
+        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 2px;">
+          <strong style="color: var(--text-primary);">Action :</strong> Blocage IP
+        </div>
+        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 2px;">
+          <strong style="color: var(--text-primary);">Méthode :</strong> {{ fail2ban_info.tools|join(', ') }}
+        </div>
+        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 5px;">
+          <strong style="color: var(--text-primary);">Statut :</strong> {{ fail2ban_info.status_label }}
+        </div>
+        <div style="font-size: 11.5px; color: #93c5fd;">
+          <strong>Serveurs bloquants :</strong><br>
+          {% for s in fail2ban_info.servers %}
+          <span class="obs-box" style="padding: 2px 6px; font-size: 10.5px; margin-top: 3px; display: inline-block;">{{ s }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% elif fail2ban_info and fail2ban_info.released %}
+      <div style="background: rgba(74, 222, 128, 0.08); border-left: 3px solid #4ade80; padding: 10px 12px; border-radius: 0 7px 7px 0; margin-bottom: 10px;">
+        <div style="font-size: 11.5px; font-weight: 600; color: #4ade80;">IP LIBÉRÉE</div>
+        <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Tous les serveurs ont retiré le blocage.</div>
+      </div>
+      {% else %}
+      <div style="color:var(--text-muted); font-size:12px; margin-bottom: 10px;">Aucun blocage actif enregistré.</div>
+      {% endif %}
+
+      <div style="background: rgba(234, 179, 8, 0.07); border-left: 3px solid #facc15; padding: 9px 12px; border-radius: 0 7px 7px 0;">
+        <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">STATUT</div>
+        <div style="font-size: 12px; font-weight: 600; color: #fde047; margin-top: 2px;">{{ manual }}</div>
+      </div>
+    </div>
+
+    {% if c_history %}
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Historique des actions de confinement</span>
+        <span class="soc-card-sub">{{ c_history|length }}</span>
+      </div>
+      {% if c_history %}
+      <div class="table-container">
+        <table style="min-width: 100%;">
+          <thead>
+            <tr>
+              <th style="padding: 7px 8px; font-size: 10px;">Date</th>
+              <th style="padding: 7px 8px; font-size: 10px;">Outil</th>
+              <th style="padding: 7px 8px; font-size: 10px;">Serveur</th>
+              <th style="padding: 7px 8px; font-size: 10px;">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e in c_history %}
+            <tr>
+              <td style="padding: 6px 8px; font-size: 10.5px; color: var(--text-muted);">{{ e.created_at[:16] }}</td>
+              <td style="padding: 6px 8px; font-size: 11px; font-weight: 600; color: #93c5fd;">{{ e.tool }}</td>
+              <td style="padding: 6px 8px; font-size: 11px;"><span class="obs-box" style="padding: 2px 6px; font-size: 10.5px;">{{ e.server }}</span></td>
+              <td style="padding: 6px 8px; font-size: 10.5px; font-weight: bold; color: {% if 'ban' in e.action or 'block' in e.action %}#fbbf24{% else %}#4ade80{% endif %};">
+                {{ e.action|upper }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div style="color:var(--text-muted); font-size:12px;">Aucune action enregistrée pour cette IP.</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Qualification manuelle & Assignation</span>
+        <span class="soc-card-sub">SIRP</span>
+      </div>
+      <form method="post" action="/incidents/{{ inc.id }}/update">
+        <div class="form-group">
+          <label>Assignation</label>
+          <input type="text" name="assignee" value="{{ inc.assignee or 'Analyste SOC N1' }}">
+        </div>
+
+        <div class="form-group">
+          <label>Sévérité</label>
+          <select name="severity">
+            <option value="low" {{ 'selected' if inc.severity == 'low' else '' }}>Basse</option>
+            <option value="medium" {{ 'selected' if inc.severity == 'medium' else '' }}>Moyenne</option>
+            <option value="high" {{ 'selected' if inc.severity == 'high' else '' }}>Haute</option>
+            <option value="critical" {{ 'selected' if inc.severity == 'critical' else '' }}>Critique</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group">
+            <label>TLP</label>
+            <select name="tlp">
+              <option value="WHITE" {{ 'selected' if inc.tlp == 'WHITE' else '' }}>WHITE</option>
+              <option value="GREEN" {{ 'selected' if inc.tlp == 'GREEN' else '' }}>GREEN</option>
+              <option value="AMBER" {{ 'selected' if inc.tlp == 'AMBER' else '' }}>AMBER</option>
+              <option value="RED" {{ 'selected' if inc.tlp == 'RED' else '' }}>RED</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>PAP</label>
+            <select name="pap">
+              <option value="WHITE" {{ 'selected' if inc.pap == 'WHITE' else '' }}>WHITE</option>
+              <option value="GREEN" {{ 'selected' if inc.pap == 'GREEN' else '' }}>GREEN</option>
+              <option value="AMBER" {{ 'selected' if inc.pap == 'AMBER' else '' }}>AMBER</option>
+              <option value="RED" {{ 'selected' if inc.pap == 'RED' else '' }}>RED</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Statut de confinement</label>
+          <select name="containment_status">
+            {% for status in containment_statuses %}
+            <option value="{{ status }}" {{ 'selected' if manual == status else '' }}>{{ status }}</option>
+            {% endfor %}
+          </select>
+          <div style="font-size: 10.5px; color: var(--text-muted);">
+            Fail2ban est géré automatiquement en statut Blocage auto.
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Notes analyste</label>
+          <textarea name="analyst_notes" rows="3">{{ inc.analyst_notes or '' }}</textarea>
+        </div>
+
+        <button type="submit" class="btn-primary" style="width: 100%;">Enregistrer la qualification</button>
+      </form>
+    </div>
+
+    <div class="soc-card">
+      <div class="soc-card-header">
+        <span class="soc-card-title">Tâches analyste</span>
+        <span class="soc-card-sub">{{ tasks|selectattr('done', 'equalto', 1)|list|length }}/{{ tasks|length }}</span>
+      </div>
+      {% for t in tasks %}
+      <form method="post" action="/incidents/{{ inc.id }}/tasks/{{ t.id }}/toggle" style="display:block;">
+        <button type="submit" class="task-item">
+          <span class="task-checkbox" style="{% if t.done %}background-color: var(--status-closed); border-color: var(--status-closed); color: #06281e; font-weight:700;{% endif %}">
+            {% if t.done %}✓{% endif %}
+          </span>
+          <span style="{% if t.done %}text-decoration: line-through; color: var(--text-muted);{% endif %}">{{ t.title }}</span>
+        </button>
+      </form>
+      {% else %}
+      <div style="color:var(--text-muted); font-size:12.5px; margin-bottom: 10px;">Aucune tâche.</div>
+      {% endfor %}
+      <form method="post" action="/incidents/{{ inc.id }}/tasks" style="margin-top: 10px;">
+        <input type="text" name="title" placeholder="Nouvelle tâche..." required>
+        <button type="submit" class="btn-primary" style="margin-top: 8px; width: 100%;">Ajouter une tâche</button>
+      </form>
+    </div>
+
+  </div>
+</div>
+
+<!-- TIMELINE PLEINE LARGEUR SOUS LES DEUX COLONNES -->
+<section class="soc-timeline-section" aria-label="Chronologie des événements SOC">
+  <div class="soc-card">
+    <div class="soc-card-header">
+      <span class="soc-card-title">Chronologie des événements SOC (Timeline)</span>
+      <span class="soc-card-sub">{{ events|length }} événement(s) • Actions automatiques & manuelles</span>
+    </div>
+
+    {% if events %}
+    <div class="soc-timeline">
+      {% for e in events %}
+      {% set actor_low = (e.actor or '')|lower %}
+      {% set is_auto = ('shuffle' in actor_low or 'fail2ban' in actor_low or 'containment' in actor_low or 'soar' in actor_low or 'wazuh' in actor_low) %}
+      <div class="soc-tl-item">
+        <div class="soc-tl-dot {{ 'soc-tl-dot-auto' if is_auto else 'soc-tl-dot-manual' }}"></div>
+        <div class="soc-tl-card">
+          <div class="soc-tl-top">
+            <div class="soc-tl-title">
+              <span>{{ e.action }}</span>
+              {% if is_auto %}
+              <span class="soc-origin-auto">Automatique</span>
+              {% else %}
+              <span class="soc-origin-manual">Manuel</span>
+              {% endif %}
+            </div>
+            <span class="soc-tl-time">{{ e.created_at or '-' }}</span>
+          </div>
+          {% if e.details %}
+          <div class="soc-tl-desc">{{ e.details }}</div>
+          {% endif %}
+          <div class="soc-tl-actor">Acteur : <strong style="color:var(--text-secondary);">{{ e.actor or 'Système' }}</strong></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div style="color:var(--text-muted); font-size:12.5px;">Aucun événement enregistré.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block modals %}
+<div id="closeModal" class="modal-backdrop">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+      <h3 style="font-size:15px; font-weight:600;">Clôturer le ticket <span id="modalCaseLabel" style="color:#60a5fa;"></span></h3>
+      <button onclick="closeCloseModal()" style="padding:4px; border:none; background:none; cursor:pointer; color:var(--text-muted);"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <form id="closeForm" method="post">
+      <input type="hidden" name="next" value="{{ next_view }}">
+
+      <div class="form-group">
+        <label>Verdict / Statut de résolution</label>
+        <select name="resolution_status">
+          <option value="Vrai positif">Vrai positif (Incident confirmé)</option>
+          <option value="Faux positif">Faux positif (Activité légitime)</option>
+          <option value="Doublon">Doublon (Déjà traité)</option>
+          <option value="Bénin / Informatif">Bénin / Informatif</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Compte-rendu de clôture (obligatoire)</label>
+        <textarea name="resolution_summary" rows="4" required placeholder="Ex : IP bloquée sur le pare-feu, aucune compromission constatée. Analyse complémentaire effectuée."></textarea>
+      </div>
+
+      <div style="margin-bottom:20px; padding:12px; background:var(--bg-input); border: 1px solid var(--border-color); border-radius: 7px;">
+        <label style="display:flex; gap:9px; align-items:flex-start; font-size:12px; cursor:pointer;">
+          <input type="checkbox" name="add_allowlist" id="addAllowlist" value="1" style="margin-top:2px; cursor:pointer;">
+          <span style="color:var(--text-secondary);">Ajouter l'IP à l'allowlist (Sévérité LOW automatique lors des prochaines occurrences)</span>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="button" onclick="closeCloseModal()">Annuler</button>
+        <button type="submit" class="btn-primary">Confirmer la clôture</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

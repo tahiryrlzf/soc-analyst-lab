@@ -1,0 +1,9 @@
+app.py.legacy
+app.py.bak
+Dockerfile.bak
+docker-compose.yml.bak
+setup_refactor.sh
+__pycache__/
+*.pyc
+data/
+.git/

@@ -26,7 +26,9 @@ services:
     hostname: shuffle-frontend
     ports:
       - "127.0.0.1:${FRONTEND_PORT}:80"
+      - "10.10.0.1:${FRONTEND_PORT}:80"
       - "127.0.0.1:${FRONTEND_PORT_HTTPS}:443"
+      - "10.10.0.1:${FRONTEND_PORT_HTTPS}:443"
     networks:
       - shuffle
     environment:
@@ -76,8 +78,12 @@ services:
       - SHUFFLE_STATS_DISABLED=true
       - SHUFFLE_LOGS_DISABLED=true
       - SHUFFLE_SWARM_CONFIG=run
-      - CLEANUP=false
+      - CLEANUP=true
+      - SHUFFLE_ORBORUS_EXECUTION_TIMEOUT=600
+      - SHUFFLE_ORBORUS_EXECUTION_CONCURRENCY=10
       - SHUFFLE_WORKER_IMAGE=ghcr.io/shuffle/shuffle-worker:latest
+      - SHUFFLE_SKIP_PIPELINES=true
+      - SHUFFLE_AUTO_IMAGE_DOWNLOAD=false
     env_file: .env
     restart: unless-stopped
     security_opt:
@@ -146,7 +152,7 @@ services:
   # OPTIONAL: advanced monitoring with cAdvisor
   # If you have a seperate orborus config YAML on another server,
   # Please add it there as well if you want to monitor that server too.
-  # FYI: both servers will show up on different dashboards.
+  # FYI: both servers will show up on different dashboards
   # cadvisor:
   #   image: gcr.io/cadvisor/cadvisor:latest
   #   volumes:

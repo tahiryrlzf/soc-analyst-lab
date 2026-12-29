@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+
+{% block title %}SOC Case Manager — Console d'Incidents{% endblock %}
+
+{% block topbar %}
+<div class="topbar">
+  <div class="topbar-left">
+    <button class="menu-toggle" onclick="toggleSidebar()">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="topbar-title">
+      <span>Console de gestion d'incidents SOC</span>
+    </div>
+  </div>
+  <a class="btn" href="/export" title="Exporter au format CSV">
+    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+    Export CSV
+  </a>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if msg == 'closed' %}
+<div class="banner">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+  Le ticket <strong>#{{ case_id }}</strong> a été marqué comme <strong>CLÔTURÉ</strong> avec succès.
+</div>
+{% elif msg == 'reopened' %}
+<div class="banner banner-warn">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H17"/></svg>
+  Le ticket <strong>#{{ case_id }}</strong> a été <strong>RÉOUVERT</strong> et replacé dans la file active.
+</div>
+{% endif %}
+
+<div class="stats">
+  <div class="stat-card">
+    <div class="stat-info">
+      <div class="stat-label">Total tickets</div>
+      <div class="stat-val">{{ counts.total }}</div>
+    </div>
+    <span class="stat-dot" style="background-color: #64748b;"></span>
+  </div>
+  <div class="stat-card">
+    <div class="stat-info">
+      <div class="stat-label">En cours (Ouverts)</div>
+      <div class="stat-val" style="color: var(--status-open)">{{ counts.open }}</div>
+    </div>
+    <span class="stat-dot" style="background-color: var(--status-open);"></span>
+  </div>
+  <div class="stat-card">
+    <div class="stat-info">
+      <div class="stat-label">Clôturés</div>
+      <div class="stat-val" style="color: var(--status-closed)">{{ counts.closed }}</div>
+    </div>
+    <span class="stat-dot" style="background-color: var(--status-closed);"></span>
+  </div>
+  <div class="stat-card">
+    <div class="stat-info">
+      <div class="stat-label">Haute / Critique</div>
+      <div class="stat-val" style="color: var(--crit)">{{ counts.high_crit }}</div>
+    </div>
+    <span class="stat-dot" style="background-color: var(--crit);"></span>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="GET" action="/">
+    <input type="hidden" name="filter" value="{{ current_filter }}">
+    <input type="text" name="q" class="search-input" placeholder="Rechercher (IP, Règle, Agent, Utilisateur)..." value="{{ query or '' }}">
+
+    <select name="severity" class="filter-select">
+      <option value="">Toutes sévérités</option>
+      <option value="critical" {{ 'selected' if severity == 'critical' else '' }}>Critique</option>
+      <option value="high" {{ 'selected' if severity == 'high' else '' }}>Haute</option>
+      <option value="medium" {{ 'selected' if severity == 'medium' else '' }}>Moyenne</option>
+      <option value="low" {{ 'selected' if severity == 'low' else '' }}>Basse</option>
+    </select>
+
+    <select name="sort" class="filter-select">
+      <option value="id_desc" {{ 'selected' if sort == 'id_desc' else '' }}>Plus récents</option>
+      <option value="id_asc" {{ 'selected' if sort == 'id_asc' else '' }}>Plus anciens</option>
+      <option value="sev_desc" {{ 'selected' if sort == 'sev_desc' else '' }}>Sévérité (Décroissante)</option>
+      <option value="last_seen" {{ 'selected' if sort == 'last_seen' else '' }}>Dernière activité</option>
+    </select>
+
+    <button type="submit" class="btn-primary">Filtrer</button>
+    {% if query or severity or sort != 'id_desc' %}
+    <a href="/?filter={{ current_filter }}" class="btn" style="background:transparent; border-color:var(--border-color); color:var(--text-secondary);">Réinitialiser</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="table-container">
+  <table class="soc-incident-table">
+    <thead>
+      <tr>
+        <th style="width: 126px;">Ticket</th>
+        <th style="width: 108px;">Sévérité</th>
+        <th style="width: 78px;">TLP</th>
+        <th>Titre / Règle Wazuh</th>
+        <th style="width: 235px;">Observable (IOC)</th>
+        <th style="width: 102px;">Statut</th>
+        <th style="width: 245px;">Confinement</th>
+        <th style="width: 180px; text-align: right;">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for i in incidents %}
+      {% set f2b = fail2ban_states.get(i.ip, {}) %}
+      {% set manual = normalize_manual_status(i.containment_status) %}
+      {% set row_agents = affected_agents_map.get(i.id, [i.agent_name or '-']) %}
+      <tr>
+        <td>
+          <a class="soc-ticket-id" href="/incidents/{{ i.id }}">#{{ i.id }}</a>
+          <div class="soc-ticket-ts">{{ i.created_at[:16] }}</div>
+        </td>
+        <td>
+          <span class="pill sev-{{ i.severity }}" title="{{ i.severity_reason or '' }}">
+            {{ i.severity|upper }}
+          </span>
+        </td>
+        <td><span class="tlp-badge tlp-{{ i.tlp }}">{{ i.tlp }}</span></td>
+        <td>
+          <div class="soc-rule-head">
+            <a class="ticket-title" href="/incidents/{{ i.id }}" title="{{ i.rule_description or 'Alerte sans titre' }}">
+              {{ i.rule_description or 'Alerte sans titre' }}
+            </a>
+            {% if i.occurrences and i.occurrences > 1 %}
+            <span class="occ-badge">×{{ i.occurrences }}</span>
+            {% endif %}
+          </div>
+          <div class="soc-rule-meta">
+            <span class="soc-rule-agents">{{ row_agents|join(', ') }}</span>
+            <span class="soc-rule-sep">•</span>
+            <span class="soc-rule-id">Règle {{ i.rule_id or '-' }} (Niv. {{ i.rule_level or 0 }})</span>
+          </div>
+        </td>
+        <td>
+          {% if i.ip == 'Unknown' %}
+          <div class="soc-ioc-cell">
+            <span class="obs-box" style="color: var(--text-secondary);">Alerte système</span>
+          </div>
+          {% else %}
+          <div class="soc-ioc-cell">
+            <span class="obs-box">{{ i.ip or '-' }}</span>
+            <div class="soc-ioc-secondary">
+              {% if i.ip.startswith('127.') or i.ip == '::1' %}
+                <span>AbuseIPDB : non applicable (IP locale)</span>
+              {% elif i.abuse_checked == 0 and i.otx_pulses is not none and i.otx_pulses >= 0 %}
+                <span style="color: {% if i.otx_pulses >= 10 %}#f87171{% elif i.otx_pulses >= 3 %}#fbbf24{% else %}#4ade80{% endif %}; font-weight: 600;">
+                  OTX : {{ i.otx_pulses }} pulse(s)
+                </span>
+              {% elif i.abuse_checked == 0 %}
+                <span>AbuseIPDB : non vérifié</span>
+              {% else %}
+                <span style="color: {% if i.abuse_score > 50 %}#f87171{% elif i.abuse_score > 10 %}#fbbf24{% else %}#4ade80{% endif %}; font-weight: 600;">
+                  AbuseIPDB : {{ i.abuse_score or 0 }}%
+                </span>
+              {% endif %}
+              {% if i.targeted_user %}
+                <span class="soc-ioc-sep">•</span>
+                <span class="soc-ioc-user">{{ i.targeted_user }}</span>
+              {% endif %}
+              {% if i.login_success == 1 %}
+                <span class="soc-ioc-sep">•</span>
+                <span style="color: var(--crit); font-weight: 700;">succès</span>
+              {% endif %}
+            </div>
+          </div>
+          {% endif %}
+        </td>
+        <td>
+          {% if i.status == 'open' %}
+          <span class="pill st-open">Ouvert</span>
+          {% else %}
+          <span class="pill st-closed">Clôturé</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="soc-containment-stack">
+            {% if f2b and f2b.blocked %}
+            <div class="soc-f2b-card">
+              <div class="soc-f2b-header">IP BLOQUÉE</div>
+              <div class="soc-f2b-meta"><strong>Action :</strong> Blocage IP</div>
+              <div class="soc-f2b-meta"><strong>Méthode :</strong> {{ f2b.tools|join('/') }}</div>
+              <div class="soc-f2b-meta"><strong>Statut :</strong> {{ f2b.status_label }}</div>
+              <div class="soc-f2b-servers-wrap">
+                <div class="soc-f2b-servers-label">Serveurs concernés ({{ f2b.servers|length }})</div>
+                <div class="soc-server-list">
+                  {% for srv in f2b.servers %}
+                  <div class="soc-server-row">{{ srv }}</div>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+            {% endif %}
+            {% if manual != 'Aucun' %}
+            <div class="soc-manual-card">
+              <div class="soc-manual-label">STATUT</div>
+              <div class="soc-manual-val">{{ manual }}</div>
+            </div>
+            {% endif %}
+            {% if (not f2b or not f2b.blocked) and manual == 'Aucun' %}
+            <span class="soc-containment-none">Aucun</span>
+            {% endif %}
+          </div>
+        </td>
+        <td style="text-align: right; white-space: nowrap;">
+          <div class="soc-row-actions">
+            {% if i.status == 'open' %}
+            <button type="button" class="btn-close soc-tbl-btn" onclick="openCloseModal({{ i.id }}, false)">Clôturer</button>
+            {% else %}
+            <form method="post" action="/incidents/{{ i.id }}/reopen" style="display:inline;">
+              <input type="hidden" name="next" value="dashboard">
+              <button class="btn-reopen soc-tbl-btn" type="submit">Rouvrir</button>
+            </form>
+            {% endif %}
+            <a class="btn btn-primary soc-tbl-btn" href="/incidents/{{ i.id }}">Détails</a>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 36px;">
+          <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="margin: 0 auto 8px; display: block;"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Aucun ticket ne correspond à vos critères.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if filtered_total > 0 %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px; padding:10px 14px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:9px;">
+  <div style="font-size:12px; color:var(--text-secondary);">
+    Page <strong style="color:var(--text-primary);">{{ page }}</strong> sur <strong style="color:var(--text-primary);">{{ total_pages }}</strong>
+    ({{ filtered_total }} ticket(s) — {{ per_page }} par page)
+  </div>
+  {% if total_pages > 1 %}
+  <div class="action-group">
+    {% if page > 1 %}
+    <a class="btn" href="{{ url_for('web.dashboard', filter=current_filter, q=query or None, severity=severity or None, sort=sort, page=page - 1) }}">Précédent</a>
+    {% endif %}
+    {% if page < total_pages %}
+    <a class="btn btn-primary" href="{{ url_for('web.dashboard', filter=current_filter, q=query or None, severity=severity or None, sort=sort, page=page + 1) }}">Suivant</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block modals %}
+<div id="closeModal" class="modal-backdrop">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+      <h3 style="font-size:15px; font-weight:600;">Clôturer le ticket <span id="modalCaseLabel" style="color:#60a5fa;"></span></h3>
+      <button onclick="closeCloseModal()" style="padding:4px; border:none; background:none; cursor:pointer; color:var(--text-muted);"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <form id="closeForm" method="post">
+      <input type="hidden" name="next" value="{{ next_view }}">
+
+      <div class="form-group">
+        <label>Verdict / Statut de résolution</label>
+        <select name="resolution_status">
+          <option value="Vrai positif">Vrai positif (Incident confirmé)</option>
+          <option value="Faux positif">Faux positif (Activité légitime)</option>
+          <option value="Doublon">Doublon (Déjà traité)</option>
+          <option value="Bénin / Informatif">Bénin / Informatif</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Compte-rendu de clôture (obligatoire)</label>
+        <textarea name="resolution_summary" rows="4" required placeholder="Ex : IP bloquée sur le pare-feu, aucune compromission constatée. Analyse complémentaire effectuée."></textarea>
+      </div>
+
+      <div style="margin-bottom:20px; padding:12px; background:var(--bg-input); border: 1px solid var(--border-color); border-radius: 7px;">
+        <label style="display:flex; gap:9px; align-items:flex-start; font-size:12px; cursor:pointer;">
+          <input type="checkbox" name="add_allowlist" id="addAllowlist" value="1" style="margin-top:2px; cursor:pointer;">
+          <span style="color:var(--text-secondary);">Ajouter l'IP à l'allowlist (Sévérité LOW automatique lors des prochaines occurrences)</span>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="button" onclick="closeCloseModal()">Annuler</button>
+        <button type="submit" class="btn-primary">Confirmer la clôture</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

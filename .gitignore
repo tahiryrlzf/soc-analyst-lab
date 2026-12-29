@@ -32,3 +32,25 @@ loki-data/
 grafana-data/
 
 *.db.bak
+
+
+# SOC v2 - Secrets et Logs
+velociraptor/*.key
+velociraptor/*.pem
+velociraptor/*.log
+suricata/*.log
+sysmon/*.xml.bak
+
+# Velociraptor : fichiers contenant des clés privées
+velociraptor/*.config.yaml
+velociraptor/*.writeback.yaml
+
+# Sauvegardes et scripts locaux
+*.bak
+*.sh
+
+# Bases de données et sauvegardes
+*.bak*
+*.db
+case-manager/data/
+soar/shuffle-database*/
